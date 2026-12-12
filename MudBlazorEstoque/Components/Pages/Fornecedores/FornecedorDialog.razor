@@ -1,0 +1,217 @@
+@using MudBlazorEstoque.Services.Interfaces
+@using MudBlazorEstoque.ViewModels
+@using MudBlazorEstoque.Models
+@inject IFornecedorService FornecedorService
+@inject ISnackbar Snackbar
+
+<EditForm EditContext="_editContext" OnValidSubmit="SalvarAsync">
+    <DataAnnotationsValidator />
+
+    <MudDialog>
+        <TitleContent>
+            <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@(_viewModel.EmEdicao ? Icons.Material.Filled.Edit : Icons.Material.Filled.AddCircle)"
+                         Color="Color.Primary"
+                         Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1" Class="fw-bold">
+                    @(_viewModel.EmEdicao ? "Editar Fornecedor" : "Novo Fornecedor")
+                </MudText>
+            </div>
+        </TitleContent>
+
+        <DialogContent>
+            @if (_carregando)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-3" />
+            }
+            else
+            {
+                <MudTextField Label="Razão social"
+                              @bind-Value="_viewModel.RazaoSocial"
+                              For="@(() => _viewModel.RazaoSocial)"
+                              MaxLength="200"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="mb-3"
+                              Immediate="true"
+                              Disabled="_salvando" />
+
+                @* A máscara já limita o texto a 18 caracteres: 00.000.000/0000-00 *@
+                <MudTextField Label="CNPJ"
+                              @bind-Value="_viewModel.CNPJ"
+                              For="@(() => _viewModel.CNPJ)"
+                              Mask="@_mascaraCnpj"
+                              Placeholder="00.000.000/0000-00"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="mb-3"
+                              Disabled="_salvando" />
+
+                <MudTextField Label="E-mail"
+                              @bind-Value="_viewModel.Email"
+                              For="@(() => _viewModel.Email)"
+                              InputType="InputType.Email"
+                              MaxLength="200"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="mb-3"
+                              Disabled="_salvando" />
+
+                <MudTextField Label="Telefone"
+                              @bind-Value="_viewModel.Telefone"
+                              For="@(() => _viewModel.Telefone)"
+                              Placeholder="(11) 99999-9999"
+                              MaxLength="20"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="mb-3"
+                              Disabled="_salvando" />
+
+                <MudTextField Label="Endereço"
+                              @bind-Value="_viewModel.Endereco"
+                              For="@(() => _viewModel.Endereco)"
+                              Lines="2"
+                              MaxLength="300"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="mb-3"
+                              Disabled="_salvando" />
+
+                @* O switch só aparece na edição: todo fornecedor novo nasce ativo *@
+                @if (_viewModel.EmEdicao)
+                {
+                    <MudSwitch T="bool"
+                               @bind-Value="_viewModel.Ativo"
+                               Label="Fornecedor ativo"
+                               Color="Color.Primary"
+                               Disabled="_salvando" />
+                }
+            }
+        </DialogContent>
+
+        <DialogActions>
+            <MudButton OnClick="Cancelar"
+                       Variant="Variant.Text"
+                       Color="Color.Default"
+                       Size="Size.Small"
+                       Disabled="_salvando">
+                Cancelar
+            </MudButton>
+            <MudButton ButtonType="ButtonType.Submit"
+                       Color="Color.Primary"
+                       Variant="Variant.Filled"
+                       Size="Size.Small"
+                       Disabled="_salvando || _carregando">
+                @if (_salvando)
+                {
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true" />
+                    <span class="ms-2">Salvando...</span>
+                }
+                else
+                {
+                    <span>Salvar</span>
+                }
+            </MudButton>
+        </DialogActions>
+    </MudDialog>
+</EditForm>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    // Id recebido da lista: 0 = novo fornecedor; outro valor = edição
+    [Parameter]
+    public int Id { get; set; }
+
+    private readonly PatternMask _mascaraCnpj = new("00.000.000/0000-00");
+
+    private FornecedorViewModel _viewModel = new();
+    private EditContext _editContext = default!;
+    private bool _carregando;
+    private bool _salvando;
+
+    protected override void OnInitialized()
+    {
+        _editContext = new EditContext(_viewModel);
+    }
+
+    // Vazio para incluir; na edição, busca os dados atuais do banco
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id != 0)
+        {
+            _carregando = true;
+            try
+            {
+                Fornecedor? fornecedor = await FornecedorService.ObterPorIdAsync(Id);
+                if (fornecedor == null)
+                {
+                    Snackbar.Add("Este fornecedor não foi encontrado no banco.", Severity.Warning);
+                    MudDialog.Cancel();
+                    return;
+                }
+
+                _viewModel = FornecedorViewModel.DaEntidade(fornecedor);
+                _editContext = new EditContext(_viewModel);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Erro ao carregar os dados: {ex.Message}", Severity.Error);
+                MudDialog.Cancel();
+            }
+            finally
+            {
+                _carregando = false;
+            }
+        }
+    }
+
+    private async Task SalvarAsync()
+    {
+        if (_salvando)
+        {
+            return;
+        }
+
+        _salvando = true;
+        try
+        {
+            Fornecedor fornecedor = _viewModel.ParaEntidade();
+
+            if (_viewModel.EmEdicao)
+            {
+                bool alterou = await FornecedorService.AlterarAsync(fornecedor);
+                if (!alterou)
+                {
+                    Snackbar.Add("Este fornecedor não existe mais.", Severity.Warning);
+                    MudDialog.Cancel();
+                    return;
+                }
+
+                Snackbar.Add("Fornecedor atualizado com sucesso!", Severity.Success);
+            }
+            else
+            {
+                await FornecedorService.AdicionarAsync(fornecedor);
+                Snackbar.Add("Fornecedor cadastrado com sucesso!", Severity.Success);
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao salvar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _salvando = false;
+        }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+}

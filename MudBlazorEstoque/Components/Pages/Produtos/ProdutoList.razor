@@ -1,0 +1,422 @@
+@page "/produtos"
+@using System.Globalization
+@using System.Net
+@using MudBlazorEstoque.Services.Interfaces
+@using MudBlazorEstoque.Models
+@inject IProdutoService ProdutoService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+@* Interatividade e providers (Dialog, Snackbar, Popover) vêm do App.razor/MainLayout *@
+
+<PageTitle>Produtos | Controle de Estoque</PageTitle>
+
+<MudBreadcrumbs Items="_breadcrumbItems" Class="pa-0 mb-2" />
+
+@* Cabeçalho *@
+<div class="page-header">
+    <div class="d-flex align-center gap-3">
+        <div class="kpi-icon primary">
+            <MudIcon Icon="@Icons.Material.Rounded.Inventory2" />
+        </div>
+        <div>
+            <MudText Typo="Typo.h5" Class="fw-bold">Produtos</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                Catálogo com preço, categoria, fornecedor e saldo em estoque.
+            </MudText>
+        </div>
+    </div>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               DropShadow="false"
+               StartIcon="@Icons.Material.Rounded.Add"
+               OnClick="NovoAsync">
+        Novo produto
+    </MudButton>
+</div>
+
+@* Resumo: clicar em um card aplica o filtro *@
+<MudGrid Spacing="3" Class="mb-4">
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroProduto.Todos)"
+                  @onclick="() => _filtro = FiltroProduto.Todos">
+            <div class="kpi-icon primary"><MudIcon Icon="@Icons.Material.Rounded.GridView" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Total</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@_produtos.Count</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroProduto.Ativos)"
+                  @onclick="() => _filtro = FiltroProduto.Ativos">
+            <div class="kpi-icon success"><MudIcon Icon="@Icons.Material.Rounded.CheckCircle" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Ativos</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@TotalAtivos</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroProduto.Inativos)"
+                  @onclick="() => _filtro = FiltroProduto.Inativos">
+            <div class="kpi-icon neutral"><MudIcon Icon="@Icons.Material.Rounded.PauseCircle" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Inativos</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@TotalInativos</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroProduto.EstoqueBaixo)"
+                  @onclick="() => _filtro = FiltroProduto.EstoqueBaixo">
+            <div class="kpi-icon warning"><MudIcon Icon="@Icons.Material.Rounded.WarningAmber" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Estoque baixo</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@TotalEstoqueBaixo</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudPaper Outlined="true" Elevation="0" Class="surface-card">
+    @* Barra de ferramentas: busca, filtro e recarregar *@
+    <div class="d-flex flex-column flex-md-row align-stretch align-md-center gap-3 pa-4">
+        <MudTextField @bind-Value="_busca"
+                      Placeholder="Buscar por nome, código, categoria ou fornecedor..."
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Rounded.Search"
+                      IconSize="Size.Small"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Clearable="true"
+                      Immediate="true"
+                      DebounceInterval="250"
+                      Class="mt-0"
+                      Style="max-width: 420px;" />
+
+        <MudSpacer />
+
+        <MudToggleGroup T="FiltroProduto"
+                        @bind-Value="_filtro"
+                        Size="Size.Small"
+                        Color="Color.Primary"
+                        Outlined="true"
+                        Delimiters="true"
+                        CheckMark="false">
+            <MudToggleItem Value="FiltroProduto.Todos" Text="Todos" />
+            <MudToggleItem Value="FiltroProduto.Ativos" Text="Ativos" />
+            <MudToggleItem Value="FiltroProduto.Inativos" Text="Inativos" />
+            <MudToggleItem Value="FiltroProduto.EstoqueBaixo" Text="Estoque baixo" />
+        </MudToggleGroup>
+
+        <MudTooltip Text="Recarregar lista">
+            <MudIconButton Icon="@Icons.Material.Rounded.Refresh"
+                           Variant="Variant.Outlined"
+                           Size="Size.Small"
+                           aria-label="Recarregar lista"
+                           OnClick="CarregarAsync"
+                           Disabled="_carregando" />
+        </MudTooltip>
+    </div>
+
+    <MudDivider />
+
+    <MudDataGrid T="Produto"
+                 Items="_produtosFiltrados"
+                 Loading="_carregando"
+                 LoadingProgressColor="Color.Primary"
+                 Hover="true"
+                 Elevation="0"
+                 RowsPerPage="10">
+        <Columns>
+            <PropertyColumn Property="p => p.Nome" Title="Produto" InitialDirection="SortDirection.Ascending">
+                <CellTemplate>
+                    <div class="d-flex align-center gap-3">
+                        <MudAvatar Size="Size.Medium"
+                                   Color="@(context.Item.Ativo ? Color.Primary : Color.Default)"
+                                   Variant="Variant.Outlined"
+                                   Rounded="true">
+                            @Inicial(context.Item.Nome)
+                        </MudAvatar>
+                        <div class="min-w-0">
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@context.Item.Nome</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary text-truncate d-block" Style="max-width: 280px;">
+                                @(string.IsNullOrWhiteSpace(context.Item.CodigoBarras) ? "Sem código de barras" : context.Item.CodigoBarras)
+                            </MudText>
+                        </div>
+                    </div>
+                </CellTemplate>
+            </PropertyColumn>
+
+            <PropertyColumn Property="p => p.Categoria!.Nome" Title="Categoria" />
+
+            <PropertyColumn Property="p => p.Fornecedor!.RazaoSocial" Title="Fornecedor" />
+
+            <PropertyColumn Property="p => p.PrecoUnitario" Title="Preço" HeaderStyle="width: 130px;">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2">@context.Item.PrecoUnitario.ToString("C2", _ptBr)</MudText>
+                </CellTemplate>
+            </PropertyColumn>
+
+            <TemplateColumn Title="Saldo" SortBy="p => p.Estoque == null ? 0 : p.Estoque.QuantidadeAtual" HeaderStyle="width: 130px;">
+                <CellTemplate>
+                    @if (context.Item.Estoque is null)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
+                    }
+                    else if (context.Item.Estoque.EstaBaixo)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text" Icon="@Icons.Material.Rounded.WarningAmber">
+                            @context.Item.Estoque.QuantidadeAtual
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2">@context.Item.Estoque.QuantidadeAtual</MudText>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Situação" SortBy="p => p.Ativo" HeaderStyle="width: 130px;">
+                <CellTemplate>
+                    @if (context.Item.Ativo)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Rounded.CheckCircle">Ativo</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text" Icon="@Icons.Material.Rounded.PauseCircle">Inativo</MudChip>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Ações" Sortable="false" HeaderStyle="width: 110px; text-align: right;">
+                <CellTemplate>
+                    <div class="row-actions">
+                        <MudTooltip Text="Editar">
+                            <MudIconButton Icon="@Icons.Material.Rounded.Edit"
+                                           Size="Size.Small"
+                                           aria-label="@($"Editar {context.Item.Nome}")"
+                                           Disabled="@(_excluindoId is not null)"
+                                           OnClick="() => EditarAsync(context.Item)" />
+                        </MudTooltip>
+                        <MudTooltip Text="Excluir">
+                            @if (_excluindoId == context.Item.Id)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Error" Class="ma-1" />
+                            }
+                            else
+                            {
+                                <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                               Size="Size.Small"
+                                               Color="Color.Error"
+                                               aria-label="@($"Excluir {context.Item.Nome}")"
+                                               Disabled="@(_excluindoId is not null)"
+                                               OnClick="() => ExcluirAsync(context.Item)" />
+                            }
+                        </MudTooltip>
+                    </div>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <NoRecordsContent>
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <MudIcon Icon="@(FiltrosAtivos ? Icons.Material.Rounded.SearchOff : Icons.Material.Rounded.Inventory2)" Size="Size.Large" />
+                </div>
+                <MudText Typo="Typo.subtitle1" Class="fw-semibold">
+                    @(FiltrosAtivos ? "Nenhum resultado encontrado" : "Nenhum produto cadastrado")
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                    @(FiltrosAtivos ? "Ajuste a busca ou o filtro." : "Cadastre o primeiro produto (é preciso ter uma categoria e um fornecedor).")
+                </MudText>
+                @if (FiltrosAtivos)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.FilterAltOff" OnClick="LimparFiltros">
+                        Limpar filtros
+                    </MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Add" OnClick="NovoAsync">
+                        Novo produto
+                    </MudButton>
+                }
+            </div>
+        </NoRecordsContent>
+
+        <PagerContent>
+            <MudDataGridPager T="Produto"
+                              PageSizeOptions="@(new[] { 10, 25, 50 })"
+                              RowsPerPageString="Linhas por página:"
+                              InfoFormat="{first_item}-{last_item} de {all_items}" />
+        </PagerContent>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    public enum FiltroProduto { Todos, Ativos, Inativos, EstoqueBaixo }
+
+    private static readonly CultureInfo _ptBr = new("pt-BR");
+
+    private List<Produto> _produtos = [];
+    private string? _busca;
+    private bool _carregando;
+    private int? _excluindoId;
+    private FiltroProduto _filtro = FiltroProduto.Todos;
+
+    private readonly List<BreadcrumbItem> _breadcrumbItems =
+    [
+        new("Início", href: "/", icon: Icons.Material.Rounded.Home),
+        new("Cadastros", href: null, disabled: true),
+        new("Produtos", href: null, disabled: true)
+    ];
+
+    private int TotalAtivos => _produtos.Count(p => p.Ativo);
+    private int TotalInativos => _produtos.Count - TotalAtivos;
+    private int TotalEstoqueBaixo => _produtos.Count(p => p.Estoque is { EstaBaixo: true });
+    private bool FiltrosAtivos => !string.IsNullOrWhiteSpace(_busca) || _filtro != FiltroProduto.Todos;
+
+    private IEnumerable<Produto> _produtosFiltrados =>
+        _produtos
+            .Where(p => _filtro switch
+            {
+                FiltroProduto.Ativos => p.Ativo,
+                FiltroProduto.Inativos => !p.Ativo,
+                FiltroProduto.EstoqueBaixo => p.Estoque is { EstaBaixo: true },
+                _ => true
+            })
+            .Where(p => string.IsNullOrWhiteSpace(_busca) ||
+                        Contem(p.Nome) ||
+                        Contem(p.CodigoBarras) ||
+                        Contem(p.Categoria?.Nome) ||
+                        Contem(p.Fornecedor?.RazaoSocial));
+
+    // Busca sem diferenciar maiúsculas; campos vazios (null) nunca casam
+    private bool Contem(string? texto) =>
+        texto is not null && texto.Contains(_busca!, StringComparison.OrdinalIgnoreCase);
+
+    private string ClasseResumo(FiltroProduto filtro) =>
+        $"kpi-card clickable pa-4 d-flex align-center gap-4 {(_filtro == filtro ? "selected" : "")}";
+
+    private static string Inicial(string nome) =>
+        string.IsNullOrWhiteSpace(nome) ? "?" : nome.Trim()[..1].ToUpperInvariant();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        _carregando = true;
+        try
+        {
+            IEnumerable<Produto> produtos = await ProdutoService.ListarTodosAsync();
+            _produtos = produtos.ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar os produtos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private void LimparFiltros()
+    {
+        _busca = null;
+        _filtro = FiltroProduto.Todos;
+    }
+
+    private async Task NovoAsync()
+    {
+        await AbrirDialogoAsync(0, "Novo produto");
+    }
+
+    private async Task EditarAsync(Produto produto)
+    {
+        await AbrirDialogoAsync(produto.Id, "Editar produto");
+    }
+
+    private async Task AbrirDialogoAsync(int id, string titulo)
+    {
+        DialogParameters<ProdutoDialog> parametros = new()
+        {
+            { d => d.Id, id }
+        };
+
+        DialogOptions opcoes = new()
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseButton = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = false // evita perder o que foi digitado por um clique acidental fora
+        };
+
+        IDialogReference dialogo = await DialogService.ShowAsync<ProdutoDialog>(titulo, parametros, opcoes);
+        DialogResult? resultado = await dialogo.Result;
+
+        if (resultado is not null && !resultado.Canceled)
+        {
+            await CarregarAsync();
+        }
+    }
+
+    private async Task ExcluirAsync(Produto produto)
+    {
+        bool? confirmou = await DialogService.ShowMessageBoxAsync(
+            "Excluir produto",
+            (MarkupString)$"Deseja realmente excluir o produto <b>{WebUtility.HtmlEncode(produto.Nome)}</b>?<br />O saldo em estoque dele também será excluído. Esta ação não pode ser desfeita.",
+            yesText: "Excluir",
+            cancelText: "Cancelar",
+            options: new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+
+        if (confirmou != true)
+        {
+            return;
+        }
+
+        _excluindoId = produto.Id;
+        try
+        {
+            // O serviço recusa a exclusão se o produto tiver movimentações de estoque
+            bool excluiu = await ProdutoService.ExcluirAsync(produto.Id);
+            if (excluiu)
+            {
+                Snackbar.Add($"Produto \"{produto.Nome}\" excluído com sucesso.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Este produto não foi encontrado no banco.", Severity.Warning);
+            }
+
+            await CarregarAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro inesperado: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _excluindoId = null;
+        }
+    }
+}

@@ -1,0 +1,368 @@
+@page "/categorias"
+@using System.Net
+@using MudBlazorEstoque.Services.Interfaces
+@using MudBlazorEstoque.Models
+@inject ICategoriaService CategoriaService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+@* Interatividade e providers (Dialog, Snackbar, Popover) vêm do App.razor/MainLayout *@
+
+<PageTitle>Categorias | MudEstoque</PageTitle>
+
+<MudBreadcrumbs Items="_breadcrumbItems" Class="pa-0 mb-2" />
+
+@* Cabeçalho *@
+<div class="page-header">
+    <div class="d-flex align-center gap-3">
+        <div class="kpi-icon primary">
+            <MudIcon Icon="@Icons.Material.Rounded.Category" />
+        </div>
+        <div>
+            <MudText Typo="Typo.h5" Class="fw-bold">Categorias</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                Organize os grupos e famílias de produtos do seu catálogo.
+            </MudText>
+        </div>
+    </div>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               DropShadow="false"
+               StartIcon="@Icons.Material.Rounded.Add"
+               OnClick="NovaAsync">
+        Nova categoria
+    </MudButton>
+</div>
+
+@* Resumo: clicar em um card aplica o filtro de situação *@
+<MudGrid Spacing="3" Class="mb-4">
+    <MudItem xs="12" sm="4">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroSituacao.Todas)"
+                  @onclick="() => _filtro = FiltroSituacao.Todas">
+            <div class="kpi-icon primary"><MudIcon Icon="@Icons.Material.Rounded.GridView" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Total</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@_categorias.Count</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroSituacao.Ativas)"
+                  @onclick="() => _filtro = FiltroSituacao.Ativas">
+            <div class="kpi-icon success"><MudIcon Icon="@Icons.Material.Rounded.CheckCircle" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Ativas</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@TotalAtivas</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudPaper Outlined="true" Elevation="0"
+                  Class="@ClasseResumo(FiltroSituacao.Inativas)"
+                  @onclick="() => _filtro = FiltroSituacao.Inativas">
+            <div class="kpi-icon neutral"><MudIcon Icon="@Icons.Material.Rounded.PauseCircle" /></div>
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Inativas</MudText>
+                @if (_carregando) { <MudSkeleton Width="48px" Height="32px" /> }
+                else { <MudText Typo="Typo.h5" Class="fw-bold">@TotalInativas</MudText> }
+            </div>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudPaper Outlined="true" Elevation="0" Class="surface-card">
+    @* Barra de ferramentas: busca, filtro de situação e recarregar *@
+    <div class="d-flex flex-column flex-md-row align-stretch align-md-center gap-3 pa-4">
+        <MudTextField @bind-Value="_busca"
+                      Placeholder="Buscar por nome ou descrição..."
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Rounded.Search"
+                      IconSize="Size.Small"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Clearable="true"
+                      Immediate="true"
+                      DebounceInterval="250"
+                      Class="mt-0"
+                      Style="max-width: 420px;" />
+
+        <MudSpacer />
+
+        <MudToggleGroup T="FiltroSituacao"
+                        @bind-Value="_filtro"
+                        Size="Size.Small"
+                        Color="Color.Primary"
+                        Outlined="true"
+                        Delimiters="true"
+                        CheckMark="false">
+            <MudToggleItem Value="FiltroSituacao.Todas" Text="Todas" />
+            <MudToggleItem Value="FiltroSituacao.Ativas" Text="Ativas" />
+            <MudToggleItem Value="FiltroSituacao.Inativas" Text="Inativas" />
+        </MudToggleGroup>
+
+        <MudTooltip Text="Recarregar lista">
+            <MudIconButton Icon="@Icons.Material.Rounded.Refresh"
+                           Variant="Variant.Outlined"
+                           Size="Size.Small"
+                           aria-label="Recarregar lista"
+                           OnClick="CarregarAsync"
+                           Disabled="_carregando" />
+        </MudTooltip>
+    </div>
+
+    <MudDivider />
+
+    <MudDataGrid T="Categoria"
+                 Items="_categoriasFiltradas"
+                 Loading="_carregando"
+                 LoadingProgressColor="Color.Primary"
+                 Hover="true"
+                 Elevation="0"
+                 RowsPerPage="10">
+        <Columns>
+            <PropertyColumn Property="c => c.Nome" Title="Categoria" InitialDirection="SortDirection.Ascending">
+                <CellTemplate>
+                    <div class="d-flex align-center gap-3">
+                        <MudAvatar Size="Size.Medium"
+                                   Color="@(context.Item.Ativo ? Color.Primary : Color.Default)"
+                                   Variant="Variant.Outlined"
+                                   Rounded="true">
+                            @Inicial(context.Item.Nome)
+                        </MudAvatar>
+                        <div class="min-w-0">
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@context.Item.Nome</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary text-truncate d-block" Style="max-width: 480px;">
+                                @(string.IsNullOrWhiteSpace(context.Item.Descricao) ? "Sem descrição" : context.Item.Descricao)
+                            </MudText>
+                        </div>
+                    </div>
+                </CellTemplate>
+            </PropertyColumn>
+
+            <TemplateColumn Title="Situação" SortBy="c => c.Ativo" HeaderStyle="width: 140px;">
+                <CellTemplate>
+                    @if (context.Item.Ativo)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Rounded.CheckCircle">Ativa</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text" Icon="@Icons.Material.Rounded.PauseCircle">Inativa</MudChip>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Ações" Sortable="false" HeaderStyle="width: 110px; text-align: right;">
+                <CellTemplate>
+                    <div class="row-actions">
+                        <MudTooltip Text="Editar">
+                            <MudIconButton Icon="@Icons.Material.Rounded.Edit"
+                                           Size="Size.Small"
+                                           aria-label="@($"Editar {context.Item.Nome}")"
+                                           Disabled="@(_excluindoId is not null)"
+                                           OnClick="() => EditarAsync(context.Item)" />
+                        </MudTooltip>
+                        <MudTooltip Text="Excluir">
+                            @if (_excluindoId == context.Item.Id)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Error" Class="ma-1" />
+                            }
+                            else
+                            {
+                                <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                               Size="Size.Small"
+                                               Color="Color.Error"
+                                               aria-label="@($"Excluir {context.Item.Nome}")"
+                                               Disabled="@(_excluindoId is not null)"
+                                               OnClick="() => ExcluirAsync(context.Item)" />
+                            }
+                        </MudTooltip>
+                    </div>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <NoRecordsContent>
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <MudIcon Icon="@(FiltrosAtivos ? Icons.Material.Rounded.SearchOff : Icons.Material.Rounded.Category)" Size="Size.Large" />
+                </div>
+                <MudText Typo="Typo.subtitle1" Class="fw-semibold">
+                    @(FiltrosAtivos ? "Nenhum resultado encontrado" : "Nenhuma categoria cadastrada")
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                    @(FiltrosAtivos ? "Ajuste a busca ou o filtro de situação." : "Crie a primeira categoria para começar a organizar o catálogo.")
+                </MudText>
+                @if (FiltrosAtivos)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.FilterAltOff" OnClick="LimparFiltros">
+                        Limpar filtros
+                    </MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Add" OnClick="NovaAsync">
+                        Nova categoria
+                    </MudButton>
+                }
+            </div>
+        </NoRecordsContent>
+
+        <PagerContent>
+            <MudDataGridPager T="Categoria"
+                              PageSizeOptions="@(new[] { 10, 25, 50 })"
+                              RowsPerPageString="Linhas por página:"
+                              InfoFormat="{first_item}-{last_item} de {all_items}" />
+        </PagerContent>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    public enum FiltroSituacao { Todas, Ativas, Inativas }
+
+    private List<Categoria> _categorias = [];
+    private string? _busca;
+    private bool _carregando;
+    private int? _excluindoId;
+    private FiltroSituacao _filtro = FiltroSituacao.Todas;
+
+    private readonly List<BreadcrumbItem> _breadcrumbItems =
+    [
+        new("Início", href: "/", icon: Icons.Material.Rounded.Home),
+        new("Cadastros", href: null, disabled: true),
+        new("Categorias", href: null, disabled: true)
+    ];
+
+    private int TotalAtivas => _categorias.Count(c => c.Ativo);
+    private int TotalInativas => _categorias.Count - TotalAtivas;
+    private bool FiltrosAtivos => !string.IsNullOrWhiteSpace(_busca) || _filtro != FiltroSituacao.Todas;
+
+    private IEnumerable<Categoria> _categoriasFiltradas =>
+        _categorias
+            .Where(c => _filtro switch
+            {
+                FiltroSituacao.Ativas => c.Ativo,
+                FiltroSituacao.Inativas => !c.Ativo,
+                _ => true
+            })
+            .Where(c => string.IsNullOrWhiteSpace(_busca) ||
+                        c.Nome.Contains(_busca, StringComparison.OrdinalIgnoreCase) ||
+                        (c.Descricao is not null && c.Descricao.Contains(_busca, StringComparison.OrdinalIgnoreCase)));
+
+    private string ClasseResumo(FiltroSituacao filtro) =>
+        $"kpi-card clickable pa-4 d-flex align-center gap-4 {(_filtro == filtro ? "selected" : "")}";
+
+    private static string Inicial(string nome) =>
+        string.IsNullOrWhiteSpace(nome) ? "?" : nome.Trim()[..1].ToUpperInvariant();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        _carregando = true;
+        try
+        {
+            IEnumerable<Categoria> categorias = await CategoriaService.ListarTodosAsync();
+            _categorias = categorias.ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro ao carregar as categorias: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _carregando = false;
+        }
+    }
+
+    private void LimparFiltros()
+    {
+        _busca = null;
+        _filtro = FiltroSituacao.Todas;
+    }
+
+    private async Task NovaAsync()
+    {
+        await AbrirDialogoAsync(0, "Nova categoria");
+    }
+
+    private async Task EditarAsync(Categoria categoria)
+    {
+        await AbrirDialogoAsync(categoria.Id, "Editar categoria");
+    }
+
+    private async Task AbrirDialogoAsync(int id, string titulo)
+    {
+        DialogParameters<CategoriaDialog> parametros = new()
+        {
+            { d => d.Id, id }
+        };
+
+        DialogOptions opcoes = new()
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseButton = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = false // evita perder o que foi digitado por um clique acidental fora
+        };
+
+        IDialogReference dialogo = await DialogService.ShowAsync<CategoriaDialog>(titulo, parametros, opcoes);
+        DialogResult? resultado = await dialogo.Result;
+
+        if (resultado is not null && !resultado.Canceled)
+        {
+            await CarregarAsync();
+        }
+    }
+
+    private async Task ExcluirAsync(Categoria categoria)
+    {
+        bool? confirmou = await DialogService.ShowMessageBoxAsync(
+            "Excluir categoria",
+            (MarkupString)$"Deseja realmente excluir a categoria <b>{WebUtility.HtmlEncode(categoria.Nome)}</b>?<br />Esta ação não pode ser desfeita.",
+            yesText: "Excluir",
+            cancelText: "Cancelar",
+            options: new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+
+        if (confirmou != true)
+        {
+            return;
+        }
+
+        _excluindoId = categoria.Id;
+        try
+        {
+            bool excluiu = await CategoriaService.ExcluirAsync(categoria.Id);
+            if (excluiu)
+            {
+                Snackbar.Add($"Categoria \"{categoria.Nome}\" excluída com sucesso.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Esta categoria não foi encontrada no banco.", Severity.Warning);
+            }
+
+            await CarregarAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Erro inesperado: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _excluindoId = null;
+        }
+    }
+}
